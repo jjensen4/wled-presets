@@ -4,7 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>WLED House Lights</title>
+  <link rel="icon" href="favicon.ico?v=3" sizes="any">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png?v=3">
+  <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png?v=3">
+  <link rel="manifest" href="manifest.json?v=3">
+  <meta name="theme-color" content="#0a261e">
   <style>
+    [hidden] { display: none !important; }
     * { box-sizing: border-box; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -17,6 +23,16 @@
     h1 { font-size: 1.45rem; margin: 0 0 12px; color: #ff8c00; }
     h2 { font-size: 1rem; margin: 18px 0 8px; color: #ddd; font-weight: 650; }
     button, input, select { font: inherit; }
+    select#controller {
+      flex: 1;
+      min-width: 220px;
+      padding: 9px 10px;
+      border-radius: 8px;
+      border: 1px solid #444;
+      background: #1c1c1c;
+      color: #fff;
+      font-size: 1rem;
+    }
     .controls, .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
     input[type="text"], input[type="search"], select {
       padding: 10px 12px;
@@ -130,8 +146,14 @@
       display: flex;
       gap: 8px;
       align-items: stretch;
-      margin: 8px 0;
+      margin: 0;
+      padding: 10px 8px 12px;
+      border: 1px solid #2a2a2a;
+      border-bottom: 3px solid #ff8c00;
+      border-radius: 10px;
+      background: #161616;
     }
+    .card + .card { margin-top: 10px; }
     button.apply {
       flex: 1;
       text-align: left;
@@ -144,12 +166,22 @@
       min-height: 72px;
     }
     button.apply:active { background: #262626; }
-    .card.live button.apply { border-color: #ff8c00; box-shadow: inset 0 0 0 1px #ff8c00; }
+    .card.live button.apply { border-color: #3dd68c; background: #14261b; box-shadow: 0 0 0 2px #3dd68c, 0 0 16px rgba(61, 214, 140, 0.45); }
     .card.success button.apply { border-color: #3d9a62; background: #16301f; }
     .card.error button.apply { border-color: #c4564f; background: #3a1c1a; }
     .name { display: block; font-size: 1.02rem; font-weight: 650; }
     .meta, .flag { display: block; margin-top: 3px; color: #9a9a9a; font-size: 0.8rem; }
-    .flag { color: #ffb25a; }
+    .flag {
+      display: inline-block;
+      margin-top: 6px;
+      padding: 2px 9px;
+      border-radius: 999px;
+      background: #3dd68c;
+      color: #062012;
+      font-size: 0.75rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
     .swatches { display: flex; gap: 4px; margin-bottom: 6px; min-height: 14px; }
     .swatch {
       width: 14px; height: 14px; border-radius: 3px;
@@ -208,10 +240,14 @@
   </style>
 </head>
 <body>
-  <h1>WLED House Lights</h1>
+  <h1>WLED Lights</h1>
 
   <div class="controls">
-    <input type="text" id="ip" value="192.168.68.76" placeholder="WLED IP" spellcheck="false" autocomplete="off">
+    <select id="controller" aria-label="Controller">
+      <option value="ip:192.168.68.76">WLED-House (192.168.68.76)</option>
+    </select>
+    <button class="action" id="discover" type="button" title="Find controllers" aria-label="Find controllers">&#8635;</button>
+    <input type="hidden" id="ip" value="192.168.68.76">
     <button class="action" id="test" type="button">Test</button>
     <button class="action" id="reload" type="button">Reload</button>
     <button class="action" id="backup" type="button">Backup</button>
@@ -221,6 +257,7 @@
   <div class="host-row">
     <p id="host-status" class="sync"></p>
     <button class="action" id="upload-page" type="button" hidden>Upload page</button>
+    <input id="page-file" type="file" accept=".html,text/html" hidden>
   </div>
 
   <section class="peek" aria-label="Live roof preview">
@@ -236,7 +273,7 @@
       <img id="house-diagram" alt="House with the live roof lights" src="MyHouse.JPG">
       <canvas id="house-peek"></canvas>
     </div>
-    <div class="peek-label"><span>Preview</span><span>719 LEDs</span></div>
+    <div class="peek-label"><span>Preview</span><span id="peek-count">719 LEDs</span></div>
     <canvas id="peek-top" class="peek-canvas" width="600" height="14"></canvas>
     <p class="hint">The lights on the drawing follow the XLights roof lines. Preview is every LED in controller order. Only one Peek client can run at a time.</p>
   </section>
@@ -254,8 +291,11 @@
     <h3 id="look-title">Copy preset</h3>
     <p id="look-note" class="hint"></p>
     <form id="look-form" class="look-form">
-      <label id="look-target-wrap">Save into
+      <label id="look-target-wrap"><span id="look-target-label">Save into</span>
         <select name="lookTarget" aria-label="Save into"></select>
+      </label>
+      <label id="look-controller-wrap" hidden>Copy to
+        <select name="lookController" aria-label="Copy to controller"></select>
       </label>
       <input type="text" name="lookName" required maxlength="40" placeholder="Name" autocomplete="off">
       <select name="lookGroup" required aria-label="Group"></select>
@@ -264,6 +304,15 @@
         <button class="action" id="look-save" type="submit">Save</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="update-dialog">
+    <h3>Update preset</h3>
+    <p id="update-text"></p>
+    <div class="row" style="justify-content:flex-end;margin-top:12px">
+      <button class="action" id="update-cancel" type="button">Cancel</button>
+      <button class="action" id="update-confirm" type="button">Update</button>
+    </div>
   </dialog>
 
   <dialog id="groups-dialog">
@@ -280,8 +329,139 @@
   </dialog>
 
   <script>
-    const STORAGE_KEY = "wledHouse.library.v1";
-    const FILTER_KEY = "wledHouse.filter";
+    // The drop-down is built from controllers.json, which the Pi updates when its scan helper starts and when the Find controllers button is pressed
+    // by scanning the network for WLED controllers. Controllers are identified by MAC address,
+    // so a changed IP address or a new controller needs no code change.
+    const HOUSE_FALLBACK = { name: "WLED-House", ip: "192.168.68.76", mac: "" };
+    const HOUSE_IP = HOUSE_FALLBACK.ip;
+    const LIST_KEY = "wledHouse.controllers";
+    const MACS_KEY = "wledHouse.macs";
+    const SELECTED_KEY = "wledHouse.selectedController";
+    const controllerSelect = document.getElementById("controller");
+    let controllers = [];
+    let selectedKey = "";
+    let selectedInfo = null;
+
+    function controllerKey(c) {
+      return c.mac ? "mac:" + c.mac : "ip:" + c.ip;
+    }
+
+    function nameSlug(text) {
+      return String(text || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    }
+
+    function knownMacs() {
+      try { return JSON.parse(localStorage.getItem(MACS_KEY) || "{}") || {}; } catch (err) { return {}; }
+    }
+
+    function rememberMac(ip, mac) {
+      if (!ip || !mac) return;
+      const macs = knownMacs();
+      if (macs[ip] === mac) return;
+      macs[ip] = mac;
+      try { localStorage.setItem(MACS_KEY, JSON.stringify(macs)); } catch (err) {}
+    }
+
+    function readControllerList(data) {
+      const list = Array.isArray(data) ? data : (data && Array.isArray(data.controllers) ? data.controllers : null);
+      if (!list) return null;
+      return list.filter((c) => c && typeof c.ip === "string" && c.ip)
+        .map((c) => ({ name: String(c.name || "WLED"), ip: c.ip, mac: String(c.mac || "").toLowerCase(), stale: !!c.stale }));
+    }
+
+    async function fetchControllers() {
+      try {
+        const res = await fetch("controllers.json?t=" + Date.now(), { cache: "no-store" });
+        if (res.ok) {
+          const list = readControllerList(await res.json());
+          if (list && list.length) {
+            try { localStorage.setItem(LIST_KEY, JSON.stringify(list)); } catch (err) {}
+            return list;
+          }
+        }
+      } catch (err) {}
+      try {
+        const cached = readControllerList(JSON.parse(localStorage.getItem(LIST_KEY) || "null"));
+        if (cached && cached.length) return cached;
+      } catch (err) {}
+      return [Object.assign({}, HOUSE_FALLBACK)];
+    }
+
+    function selectedController() {
+      return controllers.find((c) => controllerKey(c) === selectedKey) || selectedInfo;
+    }
+
+    function currentIp() {
+      return ipInput ? ipInput.value.trim() : HOUSE_IP;
+    }
+
+    function isHouseController(c) {
+      if (!c) return currentIp() === HOUSE_IP;
+      return /house/i.test(c.name) || (!c.mac && c.ip === HOUSE_IP);
+    }
+
+    function optionLabel(c) {
+      const macs = knownMacs();
+      const mac = c.mac || macs[c.ip] || "";
+      return c.name + " (" + c.ip + ")" + (c.stale ? " - offline?" : "");
+    }
+
+    function renderControllers() {
+      const current = selectedController();
+      const list = controllers.slice();
+      if (current && !list.some((c) => controllerKey(c) === selectedKey)) list.push(current);
+      controllerSelect.innerHTML = "";
+      for (const c of list) {
+        const opt = document.createElement("option");
+        opt.value = controllerKey(c);
+        opt.textContent = optionLabel(c);
+        controllerSelect.appendChild(opt);
+      }
+      controllerSelect.value = selectedKey;
+    }
+
+    // Old per-controller settings were keyed by IP. Copy them to the MAC-based keys once.
+    function migrateOldKeys(c) {
+      const mac = c.mac;
+      if (!mac) return;
+      const oldSuffixes = [null];
+      const ips = new Set([c.ip]);
+      const macs = knownMacs();
+      for (const [ip, m] of Object.entries(macs)) if (m === mac) ips.add(ip);
+      if (/tree/i.test(c.name)) { ips.add("192.168.68.100"); ips.add("192.168.68.98"); }
+      for (const ip of ips) if (ip !== HOUSE_IP) oldSuffixes.push("." + ip);
+      const house = isHouseController(c);
+      for (const base of ["wledHouse.library.v1", "wledHouse.filter", "wledHouse.lastPreset", "wledHouse.showHouse", "wledHouse.peek"]) {
+        const target = base + ".m." + mac;
+        try {
+          if (localStorage.getItem(target) != null) continue;
+          // The house used the unsuffixed keys; other controllers used base + "." + ip.
+          const order = house ? [null].concat(oldSuffixes.slice(1)) : oldSuffixes.slice(1).concat(ips.has(HOUSE_IP) ? [null] : []);
+          for (const suffix of order) {
+            const value = localStorage.getItem(suffix == null ? base : base + suffix);
+            if (value != null) { localStorage.setItem(target, value); break; }
+          }
+        } catch (err) {}
+      }
+    }
+
+    // Settings are kept per controller by MAC address. The house keeps its original keys
+    // until its MAC is known.
+    function storeKey(base) {
+      const c = selectedController();
+      const mac = c ? (c.mac || knownMacs()[c.ip] || "") : "";
+      if (mac) {
+        migrateOldKeys(Object.assign({}, c, { mac }));
+        return base + ".m." + mac;
+      }
+      const ip = currentIp();
+      return ip === HOUSE_IP ? base : base + "." + ip;
+    }
+
+    function storageKey() { return storeKey(STORAGE_KEY_BASE); }
+    function filterKey() { return storeKey(FILTER_KEY_BASE); }
+    const STORAGE_KEY_BASE = "wledHouse.library.v1";
+    const FILTER_KEY_BASE = "wledHouse.filter";
     const NEW_COLORS = ["#ff8c00", "#e5484d", "#3dd68c", "#4c8dff", "#e08a2c", "#ff6b9d", "#d2a8ff", "#f3e6c8", "#7ee0d6", "#f5d90a"];
     const GROUP_COLORS = {
       Everyday: "#f3e6c8",
@@ -309,7 +489,15 @@
       pagePreset("page:chase", "Orange Purple Chase", "Halloween", { on: true, bri: 230, transition: 7, mainseg: 0, seg: [seg([[255, 100, 0], [120, 0, 200], [0, 0, 0]], 28, 230, 90, 128)] }),
       pagePreset("page:twinklefox", "Witching Hour Twinklefox", "Halloween", { on: true, bri: 190, transition: 10, mainseg: 0, seg: [seg([[255, 80, 0], [100, 0, 180], [0, 255, 50]], 80, 190, 50, 170)] }),
       pagePreset("page:solid-orange", "Solid Halloween Orange", "Halloween", { on: true, bri: 200, transition: 7, mainseg: 0, seg: [seg([[255, 90, 0], [0, 0, 0], [0, 0, 0]], 0, 200)] }),
-      pagePreset("page:solid-purple", "Solid Halloween Purple", "Halloween", { on: true, bri: 180, transition: 7, mainseg: 0, seg: [seg([[140, 0, 220], [0, 0, 0], [0, 0, 0]], 0, 180)] })
+      pagePreset("page:solid-purple", "Solid Halloween Purple", "Halloween", { on: true, bri: 180, transition: 7, mainseg: 0, seg: [seg([[140, 0, 220], [0, 0, 0], [0, 0, 0]], 0, 180)] }),
+      pagePreset("page:xmas-static-rgw", "Static Red Green White (every 3)", "Christmas", { on: true, bri: 180, transition: 7, mainseg: 0, seg: [{ id: 0, start: 0, stop: 719, len: 719, on: true, bri: 180, col: [[220, 0, 0], [0, 170, 0], [255, 255, 255]], fx: 84, sx: 0, ix: 128, pal: 0, sel: true, grp: 3 }] }),
+      pagePreset("page:xmas-static-rgw-3each", "Static Red Green White (3 each)", "Christmas", { on: true, bri: 180, transition: 7, mainseg: 0, seg: [{ id: 0, start: 0, stop: 719, len: 719, on: true, bri: 180, col: [[220, 0, 0], [0, 170, 0], [255, 255, 255]], fx: 84, sx: 0, ix: 0, pal: 0, sel: true, grp: 3 }] }),
+      pagePreset("page:xmas-twinkle-rgw-3each", "Twinkle Red Green White (3 each)", "Christmas", { on: true, bri: 107, transition: 7, mainseg: 0, seg: [{ id: 0, start: 0, stop: 719, len: 719, grp: 3, spc: 6, of: 0, on: true, bri: 255, col: [[220, 0, 0], [220, 0, 0], [255, 255, 255]], fx: 80, sx: 128, ix: 128, pal: 2, c1: 128, c2: 128, c3: 16, sel: true, rev: false, mi: false, bm: 0 }, { id: 1, start: 3, stop: 719, len: 716, grp: 3, spc: 6, of: 0, on: true, bri: 255, col: [[0, 170, 0], [0, 170, 0], [255, 255, 255]], fx: 80, sx: 128, ix: 128, pal: 2, c1: 128, c2: 128, c3: 16, sel: true, rev: false, mi: false, bm: 0 }, { id: 2, start: 6, stop: 719, len: 713, grp: 3, spc: 6, of: 0, on: true, bri: 255, col: [[255, 255, 255], [255, 255, 255], [255, 255, 255]], fx: 80, sx: 128, ix: 128, pal: 2, c1: 128, c2: 128, c3: 16, sel: true, rev: false, mi: false, bm: 0 }] }),
+      pagePreset("page:xmas-chase-rgw", "Slow Chase Red Green White (every 3)", "Christmas", { on: true, bri: 180, transition: 7, mainseg: 0, seg: [{ id: 0, start: 0, stop: 719, len: 719, on: true, bri: 180, col: [[220, 0, 0], [0, 170, 0], [255, 255, 255]], fx: 54, sx: 18, ix: 64, pal: 0, sel: true, grp: 3 }] }),
+      pagePreset("page:xmas-chase-rgw-3each", "Slow Chase Red Green White (3 each)", "Christmas", { on: true, bri: 180, transition: 7, mainseg: 0, seg: [{ id: 0, start: 0, stop: 719, len: 719, on: true, bri: 180, col: [[220, 0, 0], [0, 170, 0], [255, 255, 255]], fx: 54, sx: 18, ix: 0, pal: 0, sel: true, grp: 3 }] }),
+      pagePreset("page:xmas-soft-warm-white", "Soft Warm White", "Christmas", { on: true, bri: 160, transition: 10, mainseg: 0, seg: [{ id: 0, start: 0, stop: 719, len: 719, on: true, bri: 160, col: [[255, 210, 140], [0, 0, 0], [0, 0, 0]], fx: 0, sx: 128, ix: 128, pal: 0, sel: true }] }),
+      pagePreset("page:xmas-gentle-twinkle", "Gentle Red Green Twinkle", "Christmas", { on: true, bri: 140, transition: 12, mainseg: 0, seg: [{ id: 0, start: 0, stop: 719, len: 719, on: true, bri: 140, col: [[220, 0, 0], [0, 160, 0], [255, 255, 255]], fx: 74, sx: 35, ix: 120, pal: 0, sel: true }] }),
+      pagePreset("page:xmas-white-twinkle", "White Twinkle", "Christmas", { on: true, bri: 107, transition: 7, mainseg: 0, seg: [{ id: 0, start: 0, stop: 719, len: 719, grp: 1, spc: 0, of: 0, on: true, bri: 255, col: [[255, 231, 213], [255, 231, 213], [255, 255, 255]], fx: 80, sx: 128, ix: 128, pal: 2, c1: 128, c2: 128, c3: 16, sel: true, rev: false, mi: false }] })
     ];
 
     function seg(col, fx, bri, sx, ix) {
@@ -368,16 +556,26 @@
     let currentPs = -1;
     let pageLiveKey = null;
     let uploadTimer = null;
+    let canReadLocalPage = false;
     let ws = null;
     let wsIp = "";
     let wsClosedByUs = false;
-    let peekWanted = true;
+    let ledCount = 719;
+    let peekWanted = false;
     let latestColors = null;
     let reconnectTimer = null;
 
     function setStatus(msg, type) {
+      statusShowsBase = false;
       statusEl.textContent = msg;
       statusEl.className = "status" + (type ? " " + type : "");
+    }
+
+    function setBaseStatus(msg, type) {
+      baseStatus = msg;
+      baseStatusType = type || "";
+      statusShowsBase = true;
+      renderNowPlaying();
     }
 
     function host() {
@@ -562,17 +760,19 @@
       }
     }
 
-    async function uploadLibrary() {
+    async function uploadLibrary(target, lib) {
+      const base = target || host();
+      const data = lib || library;
       try {
-        const blob = new Blob([JSON.stringify(library)], { type: "application/json" });
+        const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
         const body = new FormData();
         body.append("data", blob, "wled-groups.json");
-        const res = await fetch(host() + "/upload", { method: "POST", body });
+        const res = await fetch(base + "/upload", { method: "POST", body });
         const text = await res.text();
         if (!res.ok || !/uploaded/i.test(text)) throw new Error("upload failed");
-        syncEl.textContent = "Saved on the controller.";
+        if (base === host()) syncEl.textContent = "Saved on the controller.";
       } catch (err) {
-        syncEl.textContent = "Saved in this browser. The controller copy did not update.";
+        if (base === host()) syncEl.textContent = "Saved in this browser. The controller copy did not update.";
       }
     }
 
@@ -632,10 +832,24 @@
       if (!res.ok || !/uploaded/i.test(text)) throw new Error((text || "").trim() || "The controller did not accept " + name + ".");
     }
 
+    // The controller address, used when this page is served from somewhere else (the Raspberry Pi).
+    const CONTROLLER_HOST = "192.168.68.76";
+
+    function servedFromController() {
+      return location.protocol !== "file:" && location.hostname === CONTROLLER_HOST;
+    }
+
     async function checkPageHost() {
       const button = document.getElementById("upload-page");
       button.hidden = true;
       button.disabled = false;
+      canReadLocalPage = false;
+      if (!servedFromController() && location.protocol !== "file:") {
+        // Hosted on the Pi (or another server): the copy on the controller is only a fallback,
+        // so don't offer to overwrite it from here.
+        setHostStatus("This page is served from " + location.host + ". The lights are controlled at " + host().replace(/^https?:\/\//, "") + ".");
+        return;
+      }
       setHostStatus("Checking the controller…");
       try {
         const remotePage = await readControllerFile(PAGE_FILE);
@@ -651,15 +865,24 @@
           localPage = null;
           localImage = null;
         }
+        canReadLocalPage = !!localPage;
         const link = host() + "/" + PAGE_FILE;
         const pageSame = pageThere && localPage && bytesEqual(localPage, remotePage);
         const imageSame = imageThere && localImage && bytesEqual(localImage, remoteImage);
-        if ((pageSame && imageSame) || (pageThere && imageThere && !localPage)) {
+        if (localPage && pageSame && imageSame) {
           setHostStatus("This page is hosted on the controller. Open", "", link);
           return;
         }
         if (!localPage) {
-          setHostStatus("This page is not on the controller. Open it from a web address on the computer to upload it.", "err");
+          if (location.protocol === "file:") {
+            button.hidden = false;
+            button.textContent = "Update page";
+            setHostStatus("This page's address starts with file://, so the browser cannot read the HTML. Click Update page and choose wled-holiday-presets.html.");
+          } else if (!pageThere) {
+            setHostStatus("This page is not on the controller. Open it from a web address on the computer to upload it.", "err");
+          } else {
+            setHostStatus("Could not read this page from its web address, so it cannot be sent to the controller.", "err");
+          }
           return;
         }
         button.hidden = false;
@@ -679,7 +902,30 @@
       }
     }
 
+    async function uploadChosenPage(file) {
+      const button = document.getElementById("upload-page");
+      button.disabled = true;
+      setHostStatus("Uploading this page…");
+      try {
+        const buf = await file.arrayBuffer();
+        if (!isOurPage(buf)) throw new Error("Choose wled-holiday-presets.html.");
+        await uploadNamedFile(PAGE_FILE, new Blob([buf], { type: "text/html" }));
+        const remote = await readControllerFile(PAGE_FILE);
+        if (!remote || !bytesEqual(buf, remote)) throw new Error("The controller did not store this page.");
+        button.hidden = true;
+        setHostStatus("Updated the page on the controller. Open", "", host() + "/" + PAGE_FILE);
+      } catch (err) {
+        button.disabled = false;
+        button.hidden = false;
+        setHostStatus((err && err.message) || "Could not upload the page.", "err");
+      }
+    }
+
     async function uploadPage() {
+      if (!canReadLocalPage) {
+        document.getElementById("page-file").click();
+        return;
+      }
       const button = document.getElementById("upload-page");
       button.disabled = true;
       setHostStatus("Uploading this page…");
@@ -698,20 +944,22 @@
 
     function saveLibrary(immediate) {
       library.updatedAt = Date.now();
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(library));
+      localStorage.setItem(storageKey(), JSON.stringify(library));
       clearTimeout(uploadTimer);
-      if (immediate) return uploadLibrary();
-      uploadTimer = setTimeout(uploadLibrary, 400);
+      if (immediate) return uploadLibrary(host(), library);
+      const target = host();
+      const snapshot = library;
+      uploadTimer = setTimeout(() => uploadLibrary(target, snapshot), 400);
       return Promise.resolve();
     }
 
     async function loadLibrary(items) {
-      const local = readStored(localStorage.getItem(STORAGE_KEY));
+      const local = readStored(localStorage.getItem(storageKey()));
       const remote = await fetchRemoteLibrary();
       const chosen = pickNewer(local, remote);
       if (chosen) {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(chosen));
-        if (!remote || (chosen.updatedAt || 0) > (remote.updatedAt || 0)) {
+        localStorage.setItem(storageKey(), JSON.stringify(chosen));
+        if (remote && (chosen.updatedAt || 0) > (remote.updatedAt || 0)) {
           library = chosen;
           await saveLibrary(true);
         }
@@ -719,12 +967,12 @@
       }
       const created = buildDefaultLibrary(items);
       library = created;
-      await saveLibrary(true);
+      localStorage.setItem(storageKey(), JSON.stringify(created));
       return created;
     }
 
     function initialFilter() {
-      const saved = localStorage.getItem(FILTER_KEY);
+      const saved = localStorage.getItem(filterKey());
       if (saved === "all" || saved === "ungrouped") return saved;
       if (saved && library.groups.some((group) => group.id === saved)) return saved;
       const seasonalName = {
@@ -815,15 +1063,15 @@
           '<span class="swatches">' + swatches + "</span>" +
           '<span class="name">' + esc(item.name) + "</span>" +
           '<span class="meta">' + esc(bits.join(" · ")) + "</span>" +
-          (live ? '<span class="flag">Showing now</span>' : "") +
+          (live ? '<span class="flag">▶ Now playing</span>' : "") +
         "</button>" +
         '<div class="card-side">' +
           '<label class="assign">Group' +
             '<select class="group-select" aria-label="Group for ' + esc(item.name) + '">' + options.join("") + "</select>" +
           "</label>" +
           '<div class="icon-row">' +
-            '<button class="save-preset" type="button" title="Save the current lights into this preset" aria-label="Save the current lights into ' + esc(item.name) + '">' +
-              '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10M8 9l4 4 4-4M5 15v4h14v-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>' +
+            '<button class="save-preset" type="button" title="Update ' + esc(item.name) + ' with the current lights" aria-label="Update ' + esc(item.name) + ' with the current lights">' +
+              '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h11l3 3v15H5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path><path d="M8 3v6h7V3" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"></path><rect x="8" y="13" width="8" height="6" fill="none" stroke="currentColor" stroke-width="2"></rect></svg>' +
             "</button>" +
             '<button class="copy-preset" type="button" aria-label="Copy ' + esc(item.name) + '">' +
               '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"></rect><path d="M6 16H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" fill="none" stroke="currentColor" stroke-width="2"></path></svg>' +
@@ -861,7 +1109,122 @@
       window.scrollTo(0, y);
     }
 
+    // Which preset is playing: WLED's ps for saved presets, otherwise match the
+    // live state against page presets and saved looks. Only fields a preset sets
+    // are compared (fields it leaves out keep their previous value on the controller).
+    const LAST_KEY_BASE = "wledHouse.lastPreset";
+    function lastKey() { return storeKey(LAST_KEY_BASE); }
+    let liveState = null;
+    let liveKey = null;
+    let livePollTimer = null;
+    let baseStatus = "";
+    let baseStatusType = "";
+    let statusShowsBase = false;
+
+    function lastTappedKey() {
+      try { return localStorage.getItem(lastKey()) || ""; } catch (err) { return ""; }
+    }
+
+    function rememberTapped(key) {
+      try { localStorage.setItem(lastKey(), key); } catch (err) { /* ignore */ }
+    }
+
+    function sameColors(want, got) {
+      if (!Array.isArray(want)) return true;
+      if (!Array.isArray(got)) return false;
+      for (let i = 0; i < want.length; i++) {
+        const a = want[i];
+        const b = got[i];
+        if (!Array.isArray(a)) continue;
+        if (!Array.isArray(b)) return false;
+        for (let c = 0; c < 3; c++) if ((a[c] | 0) !== (b[c] | 0)) return false;
+      }
+      return true;
+    }
+
+    function segMatches(want, got) {
+      if (!want || !got) return false;
+      for (const field of ["start", "fx", "sx", "ix", "pal", "grp", "spc", "of", "c1", "c2", "c3"]) {
+        if (typeof want[field] === "number" && typeof got[field] === "number" && want[field] !== got[field]) return false;
+      }
+      for (const field of ["rev", "mi"]) {
+        if (typeof want[field] === "boolean" && typeof got[field] === "boolean" && want[field] !== got[field]) return false;
+      }
+      return sameColors(want.col, got.col);
+    }
+
+    function stateMatchesPreset(state, raw) {
+      if (!state || !raw || typeof raw !== "object") return false;
+      if (raw.playlist) return false;
+      if (raw.on === false) return state.on === false;
+      if (state.on === false) return false;
+      if (typeof raw.bri === "number" && typeof state.bri === "number" && raw.bri !== state.bri) return false;
+      const wantSegs = (Array.isArray(raw.seg) ? raw.seg : []).filter((seg) => seg && (seg.stop == null || Number(seg.stop) > 0));
+      const gotSegs = Array.isArray(state.seg) ? state.seg : [];
+      if (!wantSegs.length || !gotSegs.length) return false;
+      for (const want of wantSegs) {
+        const id = want.id == null ? 0 : want.id;
+        const got = gotSegs.find((seg) => seg && (seg.id == null ? 0 : seg.id) === id);
+        if (!segMatches(want, got)) return false;
+      }
+      const wantIds = new Set(wantSegs.map((seg, index) => seg.id == null ? index : seg.id));
+      const extra = gotSegs.some((seg, index) => seg && (seg.stop == null || Number(seg.stop) > 0) && !wantIds.has(seg.id == null ? index : seg.id));
+      return !extra;
+    }
+
+    function detectLiveKey(state) {
+      if (!state) return null;
+      const items = collectItems();
+      const ps = typeof state.ps === "number" ? state.ps : -1;
+      const pl = typeof state.pl === "number" ? state.pl : -1;
+      const slot = ps > 0 ? ps : (pl > 0 ? pl : -1);
+      if (slot > 0 && items.some((item) => item.source === "controller" && item.slot === slot)) return "wled:" + slot;
+      const matches = items.filter((item) => item.source !== "controller" || slot <= 0).filter((item) => stateMatchesPreset(state, item.raw));
+      if (!matches.length) return null;
+      const last = lastTappedKey();
+      const remembered = matches.find((item) => item.key === last);
+      if (remembered) return remembered.key;
+      return matches[0].key;
+    }
+
+    function updateLiveFromState(state) {
+      if (!state || typeof state !== "object") return;
+      liveState = state;
+      if (typeof state.ps === "number") currentPs = state.ps;
+      liveKey = detectLiveKey(state);
+      markLive();
+    }
+
+    async function pollLive() {
+      if (document.hidden || !library) return;
+      try {
+        const res = await fetch(host() + "/json/state", { cache: "no-store" });
+        if (res.ok) updateLiveFromState(await res.json());
+      } catch (err) { /* offline; try again next time */ }
+    }
+
+    function startLivePoll() {
+      if (!livePollTimer) livePollTimer = setInterval(pollLive, 8000);
+    }
+
+    function statusWithNowPlaying() {
+      const item = liveKey ? collectItems().find((entry) => entry.key === liveKey) : null;
+      return baseStatus + (item ? " Now playing: " + item.name + "." : "");
+    }
+
+    function renderNowPlaying() {
+      if (!baseStatus) return;
+      if (!statusShowsBase && !/^Showing .+ on the house\.$/.test(statusEl.textContent)) return;
+      statusShowsBase = true;
+      const text = statusWithNowPlaying();
+      if (statusEl.textContent !== text) {
+        statusEl.textContent = text;
+        statusEl.className = "status" + (baseStatusType ? " " + baseStatusType : "");
+      }
+    }
+
     function isLive(item) {
+      if (liveState) return item.key === liveKey;
       if (item.source === "controller") return item.slot === currentPs;
       return pageLiveKey === item.key && !(currentPs > 0);
     }
@@ -876,12 +1239,46 @@
         if (live && !flag) {
           const span = document.createElement("span");
           span.className = "flag";
-          span.textContent = "Showing now";
+          span.textContent = "▶ Now playing";
           card.querySelector(".apply").appendChild(span);
         } else if (!live && flag) {
           flag.remove();
         }
       }
+      renderNowPlaying();
+    }
+
+    // Page presets and looks list only the segments they use. WLED keeps any other
+    // segments that already exist, so switch the unused ones off (stop 0).
+    const HOUSE_LEDS = 719;
+
+    // Built-in presets and house looks span the house's 719 LEDs. On a controller with a
+    // different count, stretch or shrink segments that run to the end of the house strip,
+    // and trim anything past the end. Segment starts (0, 3, 6) stay the same.
+    function fitToLedCount(payload) {
+      if (!Array.isArray(payload.seg) || !ledCount) return payload;
+      for (const seg of payload.seg) {
+        if (!seg || typeof seg !== "object" || seg.stop == null || Number(seg.stop) <= 0) continue;
+        const start = Number(seg.start) || 0;
+        let stop = Number(seg.stop);
+        if (stop === HOUSE_LEDS || stop > ledCount) stop = ledCount;
+        if (stop <= start) { seg.stop = 0; continue; }
+        seg.stop = stop;
+        if (seg.len != null) seg.len = stop - start;
+      }
+      return payload;
+    }
+
+    function payloadForPageItem(raw) {
+      const payload = fitToLedCount(JSON.parse(JSON.stringify(raw)));
+      if (!Array.isArray(payload.seg)) return payload;
+      const used = new Set();
+      payload.seg.forEach((seg, index) => {
+        if (seg && typeof seg === "object" && (seg.stop == null || Number(seg.stop) > 0)) used.add(seg.id == null ? index : seg.id);
+      });
+      if (!used.size) return payload;
+      for (let id = 0; id < 32; id++) if (!used.has(id)) payload.seg.push({ id, stop: 0 });
+      return payload;
     }
 
     async function applyItem(key, card) {
@@ -889,7 +1286,7 @@
       if (!item) return;
       setStatus("Applying " + item.name + "…");
       card.classList.remove("success", "error");
-      const payload = item.source === "controller" ? { ps: item.slot } : item.raw;
+      const payload = item.source === "controller" ? { ps: item.slot } : payloadForPageItem(item.raw);
       try {
         const res = await fetch(host() + "/json/state", {
           method: "POST",
@@ -905,9 +1302,12 @@
           currentPs = -1;
           pageLiveKey = item.key;
         }
+        rememberTapped(item.key);
+        liveKey = item.key;
         setStatus("Showing " + item.name + " on the house.", "ok");
         card.classList.add("success");
         markLive();
+        setTimeout(pollLive, 1500);
         setTimeout(() => card.classList.remove("success"), 1200);
       } catch (err) {
         setStatus("Could not apply " + item.name + ". Check the IP and that this page is served over http.", "err");
@@ -956,7 +1356,7 @@
       }
       saveLibrary();
       selectedFilter = groupId;
-      localStorage.setItem(FILTER_KEY, groupId);
+      localStorage.setItem(filterKey(), groupId);
       renderChips();
       renderList();
     }
@@ -1087,6 +1487,234 @@
       throw new Error("The controller did not finish saving slot " + item.slot + ".");
     }
 
+    // Copying a preset to another controller. The copy is stored as a saved look in the
+    // target controller's wled-groups.json, the same way a copy on this controller is stored.
+    let copyTargets = [];
+    let copyTargetLib = null;
+    let copyTargetInfo = null;
+    let copyTargetToken = 0;
+
+    function sameController(a, b) {
+      if (!a || !b) return false;
+      if (a.mac && b.mac) return a.mac === b.mac;
+      return a.ip === b.ip;
+    }
+
+    function copyTargetController() {
+      const value = lookForm.elements.lookController.value;
+      return copyTargets.find((c) => controllerKey(c) === value) || null;
+    }
+
+    function setupCopyTargets() {
+      const current = selectedController();
+      copyTargets = controllers.slice();
+      if (current && !copyTargets.some((c) => sameController(c, current))) copyTargets.push(current);
+      const select = lookForm.elements.lookController;
+      select.innerHTML = copyTargets.map((c) =>
+        '<option value="' + esc(controllerKey(c)) + '">' + esc(c.name + " (" + c.ip + ")") + "</option>"
+      ).join("");
+      const mine = copyTargets.find((c) => sameController(c, current)) || current;
+      if (mine) select.value = controllerKey(mine);
+      copyTargetLib = null;
+      copyTargetInfo = null;
+    }
+
+    function targetStorageKey(c) {
+      const mac = c.mac || knownMacs()[c.ip] || "";
+      if (mac) return STORAGE_KEY_BASE + ".m." + mac;
+      return c.ip === HOUSE_IP ? STORAGE_KEY_BASE : STORAGE_KEY_BASE + "." + c.ip;
+    }
+
+    async function fetchJsonFrom(ip, path) {
+      const res = await fetch("http://" + ip + path, { cache: "no-store" });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.json();
+    }
+
+    async function loadCopyTargetGroups() {
+      const item = collectItems().find((entry) => entry.key === lookSourceKey);
+      const target = copyTargetController();
+      const note = document.getElementById("look-note");
+      const token = ++copyTargetToken;
+      if (!item || !target) return;
+      if (sameController(target, selectedController())) {
+        copyTargetLib = null;
+        copyTargetInfo = null;
+        lookForm.elements.lookName.value = uniqueLookName(item.name + " copy");
+        fillLookGroups(lookForm.elements.lookGroup.value);
+        note.textContent = "Makes a copy of " + item.name + " in the group you choose. The original stays put.";
+        return;
+      }
+      note.textContent = "Loading groups from " + target.name + "…";
+      try {
+        const [info, presets, remote] = await Promise.all([
+          fetchJsonFrom(target.ip, "/json/info"),
+          fetchJsonFrom(target.ip, "/presets.json?t=" + Date.now()).catch(() => ({})),
+          fetch("http://" + target.ip + "/wled-groups.json?t=" + Date.now(), { cache: "no-store" })
+            .then((res) => res.ok ? res.text() : "").then(readStored).catch(() => null)
+        ]);
+        if (token !== copyTargetToken) return;
+        const local = readStored(localStorage.getItem(targetStorageKey(Object.assign({}, target, { mac: target.mac || String(info.mac || "").toLowerCase() }))));
+        let lib = pickNewer(local, remote);
+        const names = [];
+        for (const [id, raw] of Object.entries(presets || {})) {
+          if (/^\d+$/.test(id) && id !== "0" && raw && typeof raw === "object" && raw.n) names.push(String(raw.n));
+        }
+        if (!lib) {
+          lib = buildDefaultLibrary(PAGE_PRESETS);
+          lib.updatedAt = 0;
+        }
+        lib = normalizeLibrary(JSON.parse(JSON.stringify(lib)));
+        if (!lib.groups.length) ensureGroup(lib, "Everyday");
+        copyTargetLib = lib;
+        copyTargetInfo = {
+          leds: info.leds && info.leds.count,
+          name: info.name || target.name,
+          names: names.concat(PAGE_PRESETS.filter((p) => !lib.hidden.includes(p.key)).map((p) => p.name)).concat(lib.looks.map((l) => l.name || ""))
+        };
+        const select = lookForm.elements.lookGroup;
+        select.innerHTML = lib.groups.map((group) => '<option value="' + esc(group.id) + '">' + esc(group.name) + "</option>").join("");
+        const sourceGroup = groupOf(item);
+        const same = sourceGroup && lib.groups.find((group) => group.name.toLowerCase() === sourceGroup.name.toLowerCase());
+        select.value = same ? same.id : lib.groups[0].id;
+        const taken = new Set(copyTargetInfo.names.map((n) => n.toLowerCase()));
+        let candidate = item.name + " copy";
+        for (let n = 2; taken.has(candidate.toLowerCase()); n++) candidate = item.name + " copy " + n;
+        lookForm.elements.lookName.value = candidate;
+        note.textContent = "Copies " + item.name + " to " + copyTargetInfo.name + " (" + copyTargetInfo.leds + " LEDs), resized to fit. The original stays put.";
+      } catch (err) {
+        if (token !== copyTargetToken) return;
+        copyTargetLib = null;
+        copyTargetInfo = null;
+        note.textContent = "Cannot reach " + target.name + " at " + target.ip + ".";
+      }
+    }
+
+    // Resize a look from one controller's LED count to another's. Starts stay put so
+    // multi-segment patterns (starts 0, 3, 6) keep their alignment; segments that run to the
+    // end of the source strip end exactly at the target count; other stops scale proportionally.
+    function rescaleForLeds(raw, fromLeds, toLeds) {
+      const look = JSON.parse(JSON.stringify(raw || {}));
+      if (!Array.isArray(look.seg) || !fromLeds || !toLeds || fromLeds === toLeds) return look;
+      for (const seg of look.seg) {
+        if (!seg || typeof seg !== "object" || seg.stop == null || Number(seg.stop) <= 0) continue;
+        const start = Number(seg.start) || 0;
+        let stop = Number(seg.stop);
+        stop = stop >= fromLeds ? toLeds : Math.round(stop * toLeds / fromLeds);
+        if (stop > toLeds) stop = toLeds;
+        if (stop <= start) { seg.stop = 0; continue; }
+        seg.stop = stop;
+        if (seg.len != null) seg.len = stop - start;
+      }
+      return look;
+    }
+
+    async function copyLookToController(item, name, groupId, target) {
+      const note = document.getElementById("look-note");
+      const saveButton = document.getElementById("look-save");
+      if (!copyTargetLib || !copyTargetInfo) {
+        note.textContent = "The groups for " + target.name + " are not loaded yet. Pick the controller again.";
+        return;
+      }
+      saveButton.disabled = true;
+      try {
+        const lib = copyTargetLib;
+        const group = lib.groups.find((entry) => entry.id === groupId) || lib.groups[0];
+        // Built-in page presets and page looks are written for the house's 719 LEDs.
+        const fromLeds = item.source === "page" ? HOUSE_LEDS : ledCount;
+        const raw = rescaleForLeds(snapshotState(item.raw), fromLeds, copyTargetInfo.leds);
+        const key = "page:look-" + Date.now();
+        lib.looks.push({ key, name, raw });
+        lib.assignments[key] = group.id;
+        lib.updatedAt = Date.now();
+        const blob = new Blob([JSON.stringify(lib)], { type: "application/json" });
+        const body = new FormData();
+        body.append("data", blob, "wled-groups.json");
+        const res = await fetch("http://" + target.ip + "/upload", { method: "POST", body });
+        const text = await res.text();
+        if (!res.ok || !/uploaded/i.test(text)) throw new Error("upload failed");
+        try { localStorage.setItem(targetStorageKey(target), JSON.stringify(lib)); } catch (err) {}
+        lookDialog.close();
+        setStatus("Copied " + name + " to " + copyTargetInfo.name + " (" + copyTargetInfo.leds + " LEDs) in " + group.name + ".", "ok");
+      } catch (err) {
+        note.textContent = "Could not save the copy on " + target.name + " at " + target.ip + ".";
+        setStatus(note.textContent, "err");
+      } finally {
+        saveButton.disabled = false;
+      }
+    }
+
+    // The card save button replaces that preset with what the lights show now, keeping its name and group.
+    const updateDialog = document.getElementById("update-dialog");
+    let updateKey = null;
+
+    function openUpdateDialog(key) {
+      const item = collectItems().find((entry) => entry.key === key);
+      if (!item) return;
+      updateKey = key;
+      let text = "Replace " + item.name + " with what the lights show now?";
+      if (item.source === "controller") {
+        text += " This overwrites slot " + item.slot + " on the controller.";
+        if (item.slot === 3) text += " Slot 3 is the preset the controller loads at boot.";
+      } else if (!item.saved) {
+        text += " The built-in page preset is replaced by a copy saved on this page.";
+      }
+      document.getElementById("update-text").textContent = text;
+      if (!updateDialog.open) updateDialog.showModal();
+    }
+
+    async function updatePresetFromLights(key) {
+      const target = collectItems().find((entry) => entry.key === key);
+      if (!target || !library) return;
+      const group = groupOf(target);
+      const groupId = group ? group.id : "";
+      const name = target.name;
+      setStatus("Reading the lights…");
+      try {
+        const res = await fetch(host() + "/json/state", { cache: "no-store" });
+        if (!res.ok) throw new Error("Could not read the current lights.");
+        const state = await res.json();
+        if (typeof state.ps === "number") currentPs = state.ps;
+        const raw = snapshotState(state);
+        if (target.source === "controller") {
+          await saveControllerSlot(target, name, raw);
+          if (groupId) library.assignments[target.key] = groupId;
+          currentPs = target.slot;
+          pageLiveKey = null;
+          await saveLibrary(true);
+          renderChips();
+          renderList();
+          setStatus("Updated slot " + target.slot + ", " + name + (group ? ", in " + group.name : "") + ". The lights keep playing.", "ok");
+          return;
+        }
+        if (!target.saved) {
+          if (!library.hidden.includes(target.key)) library.hidden.push(target.key);
+          delete library.assignments[target.key];
+          if (pageLiveKey === target.key) pageLiveKey = null;
+          storePageLook(name, groupId || library.groups[0].id, raw, null, true);
+          if (!groupId) delete library.assignments[library.looks[library.looks.length - 1].key];
+          setStatus("Replaced " + name + " with the current lights. The new copy stays on this page.", "ok");
+          saveLibrary();
+          renderChips();
+          renderList();
+          return;
+        }
+        storePageLook(name, groupId || library.groups[0].id, raw, target.key, true);
+        if (!groupId) delete library.assignments[target.key];
+        saveLibrary();
+        setStatus("Updated " + name + " with the current lights. It stays on this page.", "ok");
+      } catch (err) {
+        setStatus((err && err.message) || "Could not save the current lights.", "err");
+      }
+    }
+
+    document.getElementById("update-cancel").addEventListener("click", () => updateDialog.close());
+    document.getElementById("update-confirm").addEventListener("click", () => {
+      updateDialog.close();
+      if (updateKey) updatePresetFromLights(updateKey);
+      updateKey = null;
+    });
+
     let lookMode = "copy";
     let lookSourceKey = null;
     const lookDialog = document.getElementById("look-dialog");
@@ -1110,6 +1738,7 @@
       lookSourceKey = sourceKey || null;
       const title = document.getElementById("look-title");
       const targetWrap = document.getElementById("look-target-wrap");
+      document.getElementById("look-controller-wrap").hidden = mode !== "copy";
       if (mode === "save") {
         title.textContent = "Save Preview";
         targetWrap.hidden = false;
@@ -1121,6 +1750,7 @@
         if (!item) return;
         title.textContent = "Copy preset";
         targetWrap.hidden = true;
+        setupCopyTargets();
         setLookSaveLabel(false);
         document.getElementById("look-note").textContent = "Makes a copy of " + item.name + " in the group you choose. The original stays put.";
         lookForm.elements.lookName.value = uniqueLookName(item.name + " copy");
@@ -1256,6 +1886,26 @@
       }
     }
 
+    function noteControllerInfo(base, info) {
+      if (!info || !info.mac) return;
+      const ip = base.replace(/^https?:\/\//, "");
+      const mac = String(info.mac).toLowerCase();
+      const c = selectedController();
+      if (!c || c.ip !== ip) return;
+      const hadMac = !!c.mac;
+      rememberMac(ip, mac);
+      const listed = controllers.find((item) => item.ip === ip && item.mac === mac);
+      selectedInfo = Object.assign({}, c, { mac, name: info.name || c.name });
+      if (listed) selectedInfo = listed;
+      selectedKey = controllerKey(selectedInfo);
+      saveSelected(selectedInfo);
+      if (!hadMac) {
+        // Now that the MAC is known, settings move to the MAC-based keys; reload the library view if needed.
+        storeKey(STORAGE_KEY_BASE);
+      }
+      renderControllers();
+    }
+
     async function reload() {
       setStatus("Loading presets…");
       const base = host();
@@ -1263,6 +1913,10 @@
         const infoRes = await fetch(base + "/json/info", { cache: "no-store" });
         if (!infoRes.ok) throw new Error("HTTP " + infoRes.status);
         const info = await infoRes.json();
+        if (info.leds && info.leds.count) {
+          ledCount = info.leds.count;
+          document.getElementById("peek-count").textContent = ledCount + " LEDs";
+        }
         const [presetRes, effectRes, paletteRes, stateRes] = await Promise.all([
           fetch(base + "/presets.json", { cache: "no-store" }),
           fetch(base + "/json/eff", { cache: "no-store" }),
@@ -1276,13 +1930,18 @@
         if (stateRes.ok) {
           const state = await stateRes.json();
           if (typeof state.ps === "number") currentPs = state.ps;
+          liveState = state;
         }
         library = await loadLibrary(collectItems());
+        if (liveState) liveKey = detectLiveKey(liveState);
         renderChips();
         renderList();
+        markLive();
+        startLivePoll();
         connectPeek();
         const count = collectItems().filter((item) => item.source === "controller").length;
-        setStatus("Connected to " + (info.name || "WLED") + ". " + count + " presets on the controller, " + (info.leds && info.leds.count != null ? info.leds.count : "?") + " LEDs.", "ok");
+        noteControllerInfo(base, info);
+        setBaseStatus("Connected to " + (info.name || "WLED") + ". " + count + " presets on the controller, " + (info.leds && info.leds.count != null ? info.leds.count : "?") + " LEDs.", "ok");
         await checkPageHost();
       } catch (err) {
         devicePresets = {};
@@ -1291,7 +1950,7 @@
         renderList();
         document.getElementById("upload-page").hidden = true;
         setHostStatus("");
-        setStatus("Cannot reach the controller at " + base + ". Page presets are still listed.", "err");
+        setBaseStatus("Cannot reach the controller at " + base + ". Page presets are still listed.", "err");
       }
     }
 
@@ -1382,7 +2041,7 @@
     function drawPeek() {
       const colors = latestColors;
       drawHouse(colors);
-      drawRow(peekTop, colors, 0, 719);
+      drawRow(peekTop, colors, 0, ledCount);
     }
 
     function connectPeek() {
@@ -1410,10 +2069,12 @@
         if (typeof event.data === "string") {
           try {
             const msg = JSON.parse(event.data);
-            if (msg.state && typeof msg.state.ps === "number") {
-              currentPs = msg.state.ps;
-              if (currentPs > 0) pageLiveKey = null;
-              markLive();
+            if (msg.state && typeof msg.state === "object") {
+              if (typeof msg.state.ps === "number") {
+                currentPs = msg.state.ps;
+                if (currentPs > 0) pageLiveKey = null;
+              }
+              updateLiveFromState(msg.state);
             }
           } catch (err) { /* ignore non-json text */ }
           return;
@@ -1432,12 +2093,13 @@
     function setHouse(visible) {
       houseFrame.hidden = !visible;
       document.getElementById("house-toggle").textContent = visible ? "Hide house" : "Show house";
-      localStorage.setItem("wledHouse.showHouse", visible ? "1" : "0");
+      localStorage.setItem(storeKey("wledHouse.showHouse"), visible ? "1" : "0");
       if (visible) drawPeek();
     }
 
     function setPeek(enabled) {
       peekWanted = enabled;
+      localStorage.setItem(storeKey("wledHouse.peek"), enabled ? "1" : "0");
       document.getElementById("peek-toggle").textContent = enabled ? "Pause" : "Resume";
       if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ lv: enabled && !document.hidden }));
       if (!enabled) {
@@ -1456,15 +2118,156 @@
       ctx.clearRect(0, 0, houseCanvas.width, houseCanvas.height);
     });
 
-    ipInput.addEventListener("change", () => {
-      localStorage.setItem("wledIp", ipInput.value.trim());
+    function applyControllerView() {
+      const isHouse = isHouseController(selectedController());
+      document.getElementById("house-toggle").hidden = !isHouse;
+      const title = document.querySelector(".peek-head h2");
+      if (title) title.textContent = isHouse ? "Live on the house" : "Live on the lights";
+      if (!isHouse) {
+        houseFrame.hidden = true;
+      } else {
+        setHouse(localStorage.getItem(storeKey("wledHouse.showHouse")) !== "0");
+      }
+      peekWanted = localStorage.getItem(storeKey("wledHouse.peek")) === "1";
+      document.getElementById("peek-toggle").textContent = peekWanted ? "Pause" : "Resume";
+    }
+
+    function saveSelected(c) {
+      if (!c) return;
+      try { localStorage.setItem(SELECTED_KEY, JSON.stringify({ key: controllerKey(c), name: c.name, ip: c.ip, mac: c.mac || knownMacs()[c.ip] || "" })); } catch (err) {}
+    }
+
+    function readSelected() {
+      try { return JSON.parse(localStorage.getItem(SELECTED_KEY) || "null"); } catch (err) { return null; }
+    }
+
+    function chooseController(c) {
+      selectedKey = controllerKey(c);
+      selectedInfo = c;
+      if (c.mac) rememberMac(c.ip, c.mac);
+      saveSelected(c);
+      renderControllers();
+      selectController(c.ip);
+    }
+
+    async function refreshControllers(force) {
+      const list = await fetchControllers();
+      controllers = list;
+      for (const c of list) if (c.mac && !c.stale) rememberMac(c.ip, c.mac);
+      const current = selectedController();
+      if (current) {
+        // Same controller, maybe a new IP address.
+        const again = list.find((c) => (current.mac && c.mac === current.mac) || (!current.mac && c.ip === current.ip))
+          || (!current.mac ? list.find((c) => c.name === current.name) : null);
+        if (again) {
+          const moved = again.ip !== currentIp();
+          selectedKey = controllerKey(again);
+          selectedInfo = again;
+          if (moved) {
+            ipInput.value = again.ip;
+            if (force !== "quiet") { renderControllers(); reload(); return; }
+          }
+        }
+      }
+      renderControllers();
+    }
+
+    // The ↻ button asks the Pi's scan helper to look for controllers right away.
+    // If the helper can't be reached, it just re-reads the list the Pi saved.
+    const SCAN_PORT = 8091;
+    let scanning = false;
+
+    async function scanNow() {
+      if (scanning) return;
+      scanning = true;
+      const button = document.getElementById("discover");
+      button.disabled = true;
+      setStatus("Scanning…");
+      let list = null;
+      try {
+        const ctl = new AbortController();
+        const timer = setTimeout(() => ctl.abort(), 30000);
+        const res = await fetch("http://" + location.hostname + ":" + SCAN_PORT + "/scan", { method: "POST", cache: "no-store", signal: ctl.signal });
+        clearTimeout(timer);
+        if (res.ok) list = readControllerList(await res.json());
+      } catch (err) {}
+      try {
+        if (list && list.length) {
+          try { localStorage.setItem(LIST_KEY, JSON.stringify(list)); } catch (err) {}
+          controllers = list;
+          for (const c of list) if (c.mac && !c.stale) rememberMac(c.ip, c.mac);
+          const current = selectedController();
+          const again = current && (list.find((c) => (current.mac && c.mac === current.mac) || (!current.mac && c.ip === current.ip))
+            || (!current.mac ? list.find((c) => c.name === current.name) : null));
+          if (again) {
+            const moved = again.ip !== currentIp();
+            selectedKey = controllerKey(again);
+            selectedInfo = again;
+            if (moved) ipInput.value = again.ip;
+          }
+          renderControllers();
+        } else {
+          await refreshControllers("quiet");
+        }
+      } finally {
+        scanning = false;
+        button.disabled = false;
+        reload();
+      }
+    }
+
+    function findRequested(want) {
+      const w = String(want || "").toLowerCase();
+      if (!w) return null;
+      return controllers.find((c) => c.mac && c.mac === w.replace(/[:-]/g, ""))
+        || controllers.find((c) => c.name.toLowerCase() === w)
+        || controllers.find((c) => nameSlug(c.name) === nameSlug(w))
+        || controllers.find((c) => c.name.toLowerCase().includes(w))
+        || (w === "house" ? controllers.find((c) => c.ip === HOUSE_IP) : null);
+    }
+
+    function selectController(ip) {
+      if (uploadTimer) {
+        // finish a pending groups save to the controller it belongs to before switching
+        clearTimeout(uploadTimer);
+        uploadTimer = null;
+        if (library) uploadLibrary(host(), library);
+      }
+      ipInput.value = ip;
+      devicePresets = {};
+      library = null;
+      selectedFilter = null;
+      currentPs = -1;
+      pageLiveKey = null;
+      liveState = null;
+      liveKey = null;
+      latestColors = null;
+      syncEl.textContent = "";
+      applyControllerView();
+      drawPeek();
       reload();
+    }
+
+    controllerSelect.addEventListener("change", () => {
+      const c = controllers.find((item) => controllerKey(item) === controllerSelect.value)
+        || (selectedInfo && controllerKey(selectedInfo) === controllerSelect.value ? selectedInfo : null);
+      if (c) chooseController(c);
     });
+    controllerSelect.addEventListener("pointerdown", () => refreshControllers());
+    controllerSelect.addEventListener("focus", () => refreshControllers());
+    document.getElementById("discover").addEventListener("click", scanNow);
     document.getElementById("test").addEventListener("click", reload);
     document.getElementById("upload-page").addEventListener("click", uploadPage);
+    document.getElementById("page-file").addEventListener("change", () => {
+      const input = document.getElementById("page-file");
+      const file = input.files && input.files[0];
+      input.value = "";
+      if (file) uploadChosenPage(file);
+    });
     document.getElementById("reload").addEventListener("click", reload);
     document.getElementById("backup").addEventListener("click", backupPresets);
     document.getElementById("peek-toggle").addEventListener("click", () => setPeek(!peekWanted));
+    document.getElementById("peek-toggle").textContent = peekWanted ? "Pause" : "Resume";
     document.getElementById("house-toggle").addEventListener("click", () => setHouse(houseFrame.hidden));
     searchEl.addEventListener("input", renderList);
     chipsEl.addEventListener("click", (event) => {
@@ -1475,7 +2278,7 @@
       const chip = event.target.closest("[data-filter]");
       if (!chip) return;
       selectedFilter = chip.dataset.filter;
-      localStorage.setItem(FILTER_KEY, selectedFilter);
+      localStorage.setItem(filterKey(), selectedFilter);
       renderChips();
       renderList();
     });
@@ -1483,7 +2286,7 @@
       const card = event.target.closest(".card");
       if (!card) return;
       if (event.target.closest(".save-preset")) {
-        openLookDialog("save", card.dataset.key);
+        openUpdateDialog(card.dataset.key);
         return;
       }
       if (event.target.closest(".copy-preset")) {
@@ -1500,6 +2303,9 @@
     });
     document.getElementById("save-look").addEventListener("click", () => openLookDialog("save"));
     document.getElementById("look-cancel").addEventListener("click", () => lookDialog.close());
+    lookForm.elements.lookController.addEventListener("change", () => {
+      if (lookMode === "copy") loadCopyTargetGroups();
+    });
     lookForm.elements.lookTarget.addEventListener("change", () => {
       if (lookMode !== "save") return;
       applyLookTarget(lookForm.elements.lookTarget.value, true);
@@ -1514,6 +2320,11 @@
       if (lookMode === "copy") {
         const item = collectItems().find((entry) => entry.key === lookSourceKey);
         if (!item) return;
+        const target = copyTargetController();
+        if (target && !sameController(target, selectedController())) {
+          copyLookToController(item, name, groupId, target);
+          return;
+        }
         addLook(name, groupId, snapshotState(item.raw));
         lookDialog.close();
         return;
@@ -1562,7 +2373,7 @@
           pageLiveKey = null;
           await saveLibrary(true);
           selectedFilter = groupId;
-          localStorage.setItem(FILTER_KEY, groupId);
+          localStorage.setItem(filterKey(), groupId);
           renderChips();
           renderList();
           const group = library.groups.find((entry) => entry.id === groupId);
@@ -1602,7 +2413,7 @@
       form.name.value = "";
       saveLibrary();
       selectedFilter = id;
-      localStorage.setItem(FILTER_KEY, id);
+      localStorage.setItem(filterKey(), id);
       renderGroupEditor();
       renderChips();
       renderList();
@@ -1610,15 +2421,41 @@
     });
     document.getElementById("close-groups").addEventListener("click", () => dialog.close());
     document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) pollLive();
       if (!ws || ws.readyState !== WebSocket.OPEN) return;
       ws.send(JSON.stringify({ lv: peekWanted && !document.hidden }));
     });
     window.addEventListener("resize", drawPeek);
 
-    const savedIp = localStorage.getItem("wledIp");
-    if (savedIp) ipInput.value = savedIp;
-    if (localStorage.getItem("wledHouse.showHouse") === "0") setHouse(false);
-    reload();
+    async function startPage() {
+      controllers = await fetchControllers();
+      for (const c of controllers) if (c.mac && !c.stale) rememberMac(c.ip, c.mac);
+      const want = new URLSearchParams(location.search).get("c");
+      let pick = want ? findRequested(want) : null;
+      if (!want) {
+        // Remember the last controller picked in the drop-down, following it by MAC if its IP changed.
+        const saved = readSelected();
+        if (saved && (saved.mac || saved.ip)) {
+          pick = (saved.mac && controllers.find((c) => c.mac === saved.mac))
+            || controllers.find((c) => c.ip === saved.ip)
+            || (saved.ip ? { name: saved.name || "WLED", ip: saved.ip, mac: saved.mac || "", stale: true } : null);
+        }
+      }
+      if (!pick && !want) {
+        pick = controllers.find((c) => /house/i.test(c.name) && !c.stale)
+          || controllers.find((c) => /house/i.test(c.name))
+          || controllers.find((c) => c.ip === HOUSE_IP);
+      }
+      if (!pick) pick = controllers.find((c) => !c.stale) || controllers[0] || Object.assign({}, HOUSE_FALLBACK);
+      selectedKey = controllerKey(pick);
+      selectedInfo = pick;
+      ipInput.value = pick.ip;
+      saveSelected(pick);
+      renderControllers();
+      applyControllerView();
+      reload();
+    }
+    startPage();
   </script>
 </body>
 </html>
