@@ -248,7 +248,6 @@
     </select>
     <button class="action" id="discover" type="button" title="Find controllers" aria-label="Find controllers">&#8635;</button>
     <input type="hidden" id="ip" value="192.168.68.76">
-    <button class="action" id="test" type="button">Test</button>
     <button class="action" id="reload" type="button">Reload</button>
     <button class="action" id="backup" type="button">Backup</button>
   </div>
@@ -1954,20 +1953,54 @@
       }
     }
 
+    function downloadBlob(blob, filename) {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    }
+
+    function safeFileName(name) {
+      return String(name || "WLED").replace(/[\\/:*?"<>|\s]+/g, "-").replace(/^-+|-+$/g, "") || "WLED";
+    }
+
+    // Backup downloads the selected controller's presets.json and wled-groups.json,
+    // named after the controller, to the device's Downloads folder.
     async function backupPresets() {
+      const base = host();
+      let name = (selectedController() || {}).name;
       try {
-        const res = await fetch(host() + "/presets.json", { cache: "no-store" });
+        const info = await fetch(base + "/json/info", { cache: "no-store" });
+        if (info.ok) name = (await info.json()).name || name;
+      } catch (err) {}
+      const prefix = safeFileName(name || base.replace(/^https?:\/\//, ""));
+      let presetsBlob;
+      try {
+        const res = await fetch(base + "/presets.json", { cache: "no-store" });
         if (!res.ok) throw new Error("HTTP " + res.status);
-        const blob = await res.blob();
-        const link = document.createElement("a");
-        link.href = URL.createObjectURL(blob);
-        link.download = "presets.json";
-        link.click();
-        URL.revokeObjectURL(link.href);
-        setStatus("Downloaded the controller’s presets.json.", "ok");
+        presetsBlob = await res.blob();
       } catch (err) {
         setStatus("Could not download presets from the controller.", "err");
+        return;
       }
+      let groupsBlob = null;
+      try {
+        const res = await fetch(base + "/wled-groups.json", { cache: "no-store" });
+        if (res.ok) groupsBlob = await res.blob();
+      } catch (err) {}
+      const presetsName = prefix + "-presets.json";
+      const groupsName = prefix + "-groups.json";
+      downloadBlob(presetsBlob, presetsName);
+      if (!groupsBlob) {
+        setStatus("Downloaded " + presetsName + ". This controller has no groups file yet.", "ok");
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      downloadBlob(groupsBlob, groupsName);
+      setStatus("Downloaded " + presetsName + " and " + groupsName + ".", "ok");
     }
 
     function drawRow(canvas, colors, start, count) {
@@ -2256,7 +2289,6 @@
     controllerSelect.addEventListener("pointerdown", () => refreshControllers());
     controllerSelect.addEventListener("focus", () => refreshControllers());
     document.getElementById("discover").addEventListener("click", scanNow);
-    document.getElementById("test").addEventListener("click", reload);
     document.getElementById("upload-page").addEventListener("click", uploadPage);
     document.getElementById("page-file").addEventListener("change", () => {
       const input = document.getElementById("page-file");
