@@ -281,3 +281,20 @@ This is Jacob's home lights project. It is unrelated to Hodavo, and the WLED Lig
   - Backup downloads the selected controller's `presets.json` as `<ControllerName>-presets.json` and its `wled-groups.json` as `<ControllerName>-groups.json`, to the device's Downloads folder. The name comes from `/json/info`, or the discovery list, made filename-safe. The two downloads are 800 ms apart. If the groups file is missing (404), only the presets file is downloaded and the status says "This controller has no groups file yet." Otherwise the status reads "Downloaded WLED-House-presets.json and WLED-House-groups.json."
   - Page SHA256 1A84BC8D…, 109786 bytes. The previous master is `wled-holiday-presets.v19.html` (3B115334…).
   - Tests (headless Chrome, mocks): the buttons are ↻, Reload, Backup. House downloaded `WLED-House-presets.json` and `WLED-House-groups.json`. The tree, with no groups file, downloaded only `WLED-Christmas-Tree-presets.json` and showed the "no groups file yet" message.
+
+- **2026-12-13 09:00 MT, deployed; Jacob confirmed it works off Wi-Fi**: Tailscale on the Pi for opening the lights page from outside the house.
+  - The Pi's network is **192.168.68.0/22** (`eth0` is 192.168.68.92/22, broadcast 192.168.71.255, route `192.168.68.0/22 dev eth0`). That range covers the house (.76) and the tree (.98). IP forwarding is currently off. Tailscale isn't installed yet.
+  - Script: `~/wled-pi/setup-tailscale.sh` on the Pi (SHA256 11CD13AD…, LF, bash syntax OK). Box copy: `/workspace/wled/pi/setup-tailscale.sh`. It uses `set -euo pipefail` and must run as root. It:
+    - installs Tailscale with the official `install.sh` (skipped if already installed)
+    - writes `/etc/sysctl.d/99-tailscale.conf` (IPv4 and IPv6 forwarding) and runs `sysctl --system`
+    - runs `systemctl enable --now tailscaled`
+    - runs `tailscale up --advertise-routes=192.168.68.0/22 --hostname=pi-homeserver`, which prints the login URL
+    - prints `tailscale status` and the next steps
+
+    It does not enable Tailscale SSH or an exit node, and it's safe to run again.
+  - Jacob runs: `ssh -t jacob@192.168.68.92 "sudo bash ~/wled-pi/setup-tailscale.sh"`. He types his Pi password for sudo and opens the login link.
+  - Afterwards:
+    1. Admin console, Machines page: approve 192.168.68.0/22 for pi-homeserver (Subnets section, or ... menu, Edit route settings).
+    2. Same page: ... menu, Disable key expiry.
+    3. Install the Android app and sign in. Android accepts subnet routes by default.
+    4. Test on mobile data: http://192.168.68.92/lights/
